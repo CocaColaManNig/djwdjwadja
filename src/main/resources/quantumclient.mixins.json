@@ -1,0 +1,36 @@
+{
+  "required": true,
+  "package": "com.quantumclient.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "BlockMixin",
+    "CactusBlockMixin",
+    "CameraMixin",
+    "ClientConnectionMixin",
+    "ClientPlayerEntityMixin",
+    "ClientPlayerInteractionManagerMixin",
+    "DisconnectedScreenMixin",
+    "EntityMixin",
+    "EntityRenderDispatcherMixin",
+    "EntityRendererInvoker",
+    "EntityRendererMixin",
+    "GameRendererMixin",
+    "HeldItemRendererMixin",
+    "InGameHudMixin",
+    "InGameOverlayRendererMixin",
+    "LivingEntityMixin",
+    "MessageHandlerMixin",
+    "MinecraftClientMixin",
+    "MixinBackgroundRenderer",
+    "MixinClientWorld",
+    "NameProtectMixin",
+    "PlayerEntityMixin",
+    "PlayerMoveC2SPacketMixin",
+    "PowderSnowBlockMixin",
+    "SlimeBlockMixin",
+    "WorldRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

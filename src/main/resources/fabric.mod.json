@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "quantumclient",
+  "version": "${version}",
+  "name": "QuantumClient",
+  "description": "",
+  "authors": [],
+  "contact": {},
+  "mixins": [
+    "quantumclient.mixins.json"
+  ],
+  "license": "All-Rights-Reserved",
+  "icon": "assests/quantumclient/icon.png",
+
+
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.quantumclient.QuantumClientClient"
+    ],
+    "main": ["com.quantumclient.QuantumClient"]
+  },
+
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": "*",
+    "minecraft": "${minecraft_version}"
+  }
+}
