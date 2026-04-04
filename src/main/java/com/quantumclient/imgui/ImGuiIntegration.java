@@ -2,6 +2,7 @@ package com.quantumclient.imgui;
 
 import com.quantumclient.core.ConfigManager;
 import com.quantumclient.event.listeners.RenderListener;
+import com.quantumclient.module.modules.combat.KillAuraModule;
 import com.quantumclient.module.modules.misc.*;
 import com.quantumclient.module.modules.movement.BedrockEscapeModule;
 import com.quantumclient.module.modules.render.*;
@@ -11,15 +12,10 @@ import com.quantumclient.module.modules.world.TimeDetectorModule;
 import com.quantumclient.module.modules.world.XRayModule;
 import com.quantumclient.notification.Notification;
 import com.quantumclient.settings.NumberSetting;
-import imgui.ImDrawList;
-import imgui.ImFont;
-import imgui.ImFontConfig;
-import imgui.ImGui;
-import imgui.ImGuiIO;
+import imgui.*;
 import imgui.flag.*;
 import imgui.gl3.ImGuiImplGl3;
 import imgui.glfw.ImGuiImplGlfw;
-import imgui.ImVec2;
 import imgui.type.ImString;
 
 import com.quantumclient.QuantumClientClient;
@@ -42,7 +38,7 @@ import javax.sound.sampled.Port;
 
 public class ImGuiIntegration {
 
-    private static ImGuiIntegration instance;
+    public static ImGuiIntegration instance;
 
     private final ImGuiImplGlfw imGuiGlfw = new ImGuiImplGlfw();
     private final ImGuiImplGl3 imGuiGl3 = new ImGuiImplGl3();
@@ -65,6 +61,7 @@ public class ImGuiIntegration {
 
     private ImFont mainFont;
     private ImFont logoFont;
+    private ImFont nametagFont;
 
     private List<Particle> particles = new ArrayList<>();
     private long lastParticleTime = 0;
@@ -91,6 +88,7 @@ public class ImGuiIntegration {
     private float[] checkboxScaleAnim = new float[1000];
     private float[] checkboxHoverAnim = new float[1000];
     private float[] sliderHoverAnim = new float[10];
+    private float bindAnimTimer = 0f;
     private long lastFrameTime = System.currentTimeMillis();
 
     private Module bindingModule = null;
@@ -125,126 +123,127 @@ public class ImGuiIntegration {
 
         try {
             ImGui.createContext();
-
             ImGuiIO io = ImGui.getIO();
             io.setConfigWindowsMoveFromTitleBarOnly(false);
             io.setIniFilename(null);
 
-            ImFontConfig mainFontConfig = new ImFontConfig();
-            mainFontConfig.setSizePixels(16 * guiScale);
-            mainFontConfig.setRasterizerMultiply(1.0f);
-            mainFontConfig.setPixelSnapH(true);
-            mainFontConfig.setMergeMode(false);
-
             String mainFontPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
-            if (java.nio.file.Files.exists(java.nio.file.Paths.get(mainFontPath))) {
-                mainFont = io.getFonts().addFontFromFileTTF(mainFontPath, 16 * guiScale, mainFontConfig);
-                System.out.println("QuantumClient | Successfully loaded main font: " + mainFontPath);
+            String fallbackPath = "C:\\Windows\\Fonts\\segoeui.ttf";
+            String finalPath = java.nio.file.Files.exists(java.nio.file.Paths.get(mainFontPath)) ? mainFontPath : fallbackPath;
+
+            // 1. FONT DO MENU (18px) - Ładujemy jako PIERWSZY, żeby był domyślny
+            ImFontConfig menuConfig = new ImFontConfig();
+            menuConfig.setSizePixels(18f * guiScale); // Tutaj możesz zostawić guiScale dla menu
+            menuConfig.setPixelSnapH(true);
+
+            if (java.nio.file.Files.exists(java.nio.file.Paths.get(finalPath))) {
+                mainFont = io.getFonts().addFontFromFileTTF(finalPath, 18f * guiScale, menuConfig);
             } else {
-                String fallbackPath = "C:\\Windows\\Fonts\\segoeui.ttf";
-                if (java.nio.file.Files.exists(java.nio.file.Paths.get(fallbackPath))) {
-                    mainFont = io.getFonts().addFontFromFileTTF(fallbackPath, 16 * guiScale, mainFontConfig);
-                    System.out.println("QuantumClient | Successfully loaded font FallBack: " + fallbackPath);
-                } else {
-                    mainFont = io.getFonts().addFontDefault();
-                    System.out.println("QuantumClient | Failed loading main font, using default font.");
-                }
+                mainFont = io.getFonts().addFontDefault();
             }
-            this.configManager = new ConfigManager();
-            this.configs = configManager.getAvailableConfigs();
 
-            ImFontConfig logoFontConfig = new ImFontConfig();
-            logoFontConfig.setSizePixels(28 * guiScale);
-            logoFontConfig.setRasterizerMultiply(1.0f);
-            logoFontConfig.setPixelSnapH(true);
-            logoFontConfig.setMergeMode(false);
+            // 2. FONT DO NAMETAGÓW (40px) - Ładujemy jako drugi
+            ImFontConfig ntConfig = new ImFontConfig();
+            ntConfig.setSizePixels(40f); // Stałe 40px dla ostrości (HD)
+            ntConfig.setPixelSnapH(true);
 
-            String logoFontPath = "C:\\Windows\\Fonts\\segoeuib.ttf";
-            if (java.nio.file.Files.exists(java.nio.file.Paths.get(logoFontPath))) {
-                logoFont = io.getFonts().addFontFromFileTTF(logoFontPath, 28 * guiScale, logoFontConfig);
-                System.out.println("QauntumClient | Successfully loaded font: Logo 28px");
-            } else {
-                String fallbackPath = "C:\\Windows\\Fonts\\segoeui.ttf";
-                if (java.nio.file.Files.exists(java.nio.file.Paths.get(fallbackPath))) {
-                    logoFont = io.getFonts().addFontFromFileTTF(fallbackPath, 28 * guiScale, logoFontConfig);
-                    System.out.println("QuantumClient | Successfully loaded font: FallBack 28px");
-                }
+            if (java.nio.file.Files.exists(java.nio.file.Paths.get(finalPath))) {
+                nametagFont = io.getFonts().addFontFromFileTTF(finalPath, 40f, ntConfig);
+            }
+
+            // 3. FONT DO LOGO (60px)
+            ImFontConfig logoConfig = new ImFontConfig();
+            logoConfig.setSizePixels(60f);
+
+            if (java.nio.file.Files.exists(java.nio.file.Paths.get(finalPath))) {
+                logoFont = io.getFonts().addFontFromFileTTF(finalPath, 60f, logoConfig);
             }
 
             io.getFonts().build();
-
             imGuiGlfw.init(windowHandle, true);
             imGuiGl3.init("#version 150");
 
             initialized = true;
-
         } catch (Exception e) {
-            System.err.println("QuantumClient | Error while rendering menu");
+            System.err.println("QuantumClient | Error while initializing ImGui");
             e.printStackTrace();
         }
     }
+    public ImFont getNametagFont() {
+        return nametagFont;
+    }
 
     public void render() {
-        if (!initialized) return;
+        if (!initialized || imGuiGlfw == null || imGuiGl3 == null) return;
 
         long currentTime = System.currentTimeMillis();
         float deltaTime = (currentTime - lastFrameTime) / 1000.0f;
         lastFrameTime = currentTime;
-        isRendering = true;
 
-        for (int i = 0; i < tabNames.length; i++) {
-            tabHoverAnim[i] = Math.max(0, Math.min(1, tabHoverAnim[i] + (tabHoverAnim[i] < 0.5f ? deltaTime * 3 : -deltaTime * 3)));
-        }
-
-        for (int i = 0; i < checkboxAnim.length; i++) {
-            if (checkboxAnim[i] > 0) {
-                checkboxAnim[i] = Math.max(0, checkboxAnim[i] - deltaTime * 3);
-            }
-            if (checkboxScaleAnim[i] > 0) {
-                checkboxScaleAnim[i] = Math.max(0, checkboxScaleAnim[i] - deltaTime * 5);
-            }
-        }
-        ImGuiIO io = ImGui.getIO();
         imGuiGlfw.newFrame();
         ImGui.newFrame();
+        isRendering = true;
 
-        TimeDetectorModule timeDetector = Client.getInstance().getModuleManager().getModule(TimeDetectorModule.class);
-        if (timeDetector != null && timeDetector.isEnabled()) {
-            timeDetector.renderImGui();
-        }
-        InventoryViewerModule invViewer = Client.getInstance().getModuleManager().getModule(InventoryViewerModule.class);
-        if (invViewer != null && invViewer.isEnabled()) {
-            invViewer.renderImGui();
-        }
-        ServerInfoModule serverInfo = Client.getInstance().getModuleManager().getModule(ServerInfoModule.class);
-        if (serverInfo != null && serverInfo.isEnabled()) {
-            serverInfo.renderImGui();
-        }
-        EnabledModulesModule emm = Client.getInstance().getModuleManager().getModule(EnabledModulesModule.class);
-        if (emm != null && emm.isEnabled()) {
-            emm.renderImGui();
-        }
-        RadarModule rm = Client.getInstance().getModuleManager().getModule(RadarModule.class);
-        if (rm != null && rm.isEnabled()) {
-            rm.renderImGui();
-        }
-        ArmorHUDModule ahm = Client.getInstance().getModuleManager().getModule(ArmorHUDModule.class);
-        if (ahm != null && ahm.isEnabled()) {
-            ahm.renderImGui();
-        }
+        renderNotifications();
+        renderWatermark();
 
-        if (screenActive) {
+        renderModuleHUDs();
+
+        if (this.screenActive) {
+
+            for (int i = 0; i < tabNames.length; i++) {
+                tabHoverAnim[i] = Math.max(0, Math.min(1, tabHoverAnim[i] + (tabHoverAnim[i] < 0.5f ? deltaTime * 3 : -deltaTime * 3)));
+            }
+
+            for (int i = 0; i < checkboxAnim.length; i++) {
+                if (checkboxAnim[i] > 0) {
+                    checkboxAnim[i] = Math.max(0, checkboxAnim[i] - deltaTime * 3);
+                }
+                if (checkboxScaleAnim[i] > 0) {
+                    checkboxScaleAnim[i] = Math.max(0, checkboxScaleAnim[i] - deltaTime * 5);
+                }
+            }
             renderQuantumMenu(deltaTime);
-
             if (espSettings.isOpen()) {
                 espSettings.render();
             }
         }
-        renderNotifications();
-        renderWatermark();
 
         ImGui.render();
         imGuiGl3.renderDrawData(ImGui.getDrawData());
+        isRendering = false;
+    }
+
+    private void renderModuleHUDs() {
+        TimeDetectorModule timeDetector = Client.getInstance().getModuleManager().getModule(TimeDetectorModule.class);
+        if (timeDetector != null && timeDetector.isEnabled()) timeDetector.renderImGui();
+
+        InventoryViewerModule invViewer = Client.getInstance().getModuleManager().getModule(InventoryViewerModule.class);
+        if (invViewer != null && invViewer.isEnabled()) invViewer.renderImGui();
+
+        ServerInfoModule serverInfo = Client.getInstance().getModuleManager().getModule(ServerInfoModule.class);
+        if (serverInfo != null && serverInfo.isEnabled()) serverInfo.renderImGui();
+
+        EnabledModulesModule emm = Client.getInstance().getModuleManager().getModule(EnabledModulesModule.class);
+        if (emm != null && emm.isEnabled()) emm.renderImGui();
+
+        RadarModule rm = Client.getInstance().getModuleManager().getModule(RadarModule.class);
+        if (rm != null && rm.isEnabled()) rm.renderImGui();
+
+        ArmorHUDModule ahm = Client.getInstance().getModuleManager().getModule(ArmorHUDModule.class);
+        if (ahm != null && ahm.isEnabled()) ahm.renderImGui();
+
+        BetterNameTagsModule bnt = Client.getInstance().getModuleManager().getModule(BetterNameTagsModule.class);
+        if (bnt != null && bnt.isEnabled()) bnt.renderImGui();
+
+        Esp2DModule e2d = Client.getInstance().getModuleManager().getModule(Esp2DModule.class);
+        if (e2d != null && e2d.isEnabled()) e2d.renderImGui();
+
+        TracersModule trm = Client.getInstance().getModuleManager().getModule(TracersModule.class);
+        if (trm != null && trm.isEnabled()) trm.renderImGui();
+
+        TargetHUDModule thm = Client.getInstance().getModuleManager().getModule(TargetHUDModule.class);
+        if (thm != null && thm.isEnabled()) thm.renderImGui();
     }
     private boolean firstRun = true;
     private void renderQuantumMenu(float deltaTime) {
@@ -316,17 +315,29 @@ public class ImGuiIntegration {
             ImGui.setCursorPos(0, 0);
             ImGui.invisibleButton("drag_area", leftPanelWidth, 80 * guiScale);
 
-            float logoWidth = 7 * 20 * 0.6f * guiScale;
-            float logoX = (leftPanelWidth - logoWidth) / 2;
-            logoX -= 15 * guiScale;
+            float logoY = 15 * guiScale;
 
             if (logoFont != null) {
-                ImGui.pushFont(logoFont);
-                ImGui.setCursorPos(logoX, 15 * guiScale);
-                ImGui.textColored(0.80f, 0.60f, 1.00f, 1.00f, "QUANTUM");
-                ImGui.popFont();
+                float logoDisplayScale = 0.45f * guiScale;
+                float fontSize = logoFont.getFontSize() * logoDisplayScale;
+
+                ImVec2 textSize = new ImVec2();
+                ImGui.calcTextSize(textSize, "QUANTUM");
+                float realWidth = textSize.x * logoDisplayScale;
+                float realHeight = textSize.y * logoDisplayScale;
+
+                float finalLogoX = ((leftPanelWidth - realWidth) / 2f) - (realWidth * 1.1f);
+
+                float windowPosX = ImGui.getWindowPosX();
+                float windowPosY = ImGui.getWindowPosY();
+
+                ImGui.getWindowDrawList().addText(logoFont, fontSize,
+                        windowPosX + finalLogoX, windowPosY + logoY,
+                        ImGui.getColorU32(0.80f, 0.60f, 1.00f, 1.00f), "QUANTUM");
+
+                ImGui.setCursorPosY(logoY + realHeight + (5 * guiScale));
             } else {
-                ImGui.setCursorPos(logoX, 15 * guiScale);
+                ImGui.setCursorPos((leftPanelWidth - 70) / 2, logoY);
                 ImGui.textColored(0.80f, 0.60f, 1.00f, 1.00f, "QUANTUM");
             }
 
@@ -537,24 +548,9 @@ public class ImGuiIntegration {
             renderAnimatedTooltip(module);
 
             ImGui.sameLine();
-            ImGui.setCursorPosX(columnWidth - 60 * guiScale);
-            String keyName = getKeyName(module.getKeyBind());
+            ImGui.setCursorPosX(columnWidth - 65 * guiScale);
 
-            ImGui.pushID("bind_" + module.getName());
-            if (ImGui.button(keyName, 45 * guiScale, 20 * guiScale)) {
-                bindingModule = module;
-            }
-            ImGui.popID();
-
-            if (bindingModule == module) {
-                for (int i = 32; i < 348; i++) {
-                    if (org.lwjgl.glfw.GLFW.glfwGetKey(net.minecraft.client.MinecraftClient.getInstance().getWindow().getHandle(), i) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-                        module.setKeyBind(i == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE ? 0 : i);
-                        bindingModule = null;
-                        break;
-                    }
-                }
-            }
+            renderBindButton(module, 50 * guiScale, 18 * guiScale);
 
             ImGui.setCursorPosY(startY + 25 * guiScale);
         }
@@ -581,7 +577,22 @@ public class ImGuiIntegration {
 
                     for (com.quantumclient.settings.Setting setting : module.getSettings()) {
                         float startY = ImGui.getCursorPosY();
+                        if (module instanceof KillAuraModule ka) {
+                            String currentMode = ka.auraMode.getMode();
+                            String sName = setting.getName();
 
+                            if (currentMode.equals("Easy")) {
+                                if (!sName.equals("Settings Mode") && !sName.equals("CPS") && !sName.equals("Easy Range") &&
+                                        !sName.equals("Players Only") && !sName.equals("FOV")) {
+                                    continue;
+                                }
+                            }
+                            else if (currentMode.equals("Advanced")) {
+                                if (sName.equals("CPS") || sName.equals("Easy Range")) {
+                                    continue;
+                                }
+                            }
+                        }
                         if (setting instanceof com.quantumclient.settings.NumberSetting num) {
                             ImGui.setCursorPosX(20 * guiScale);
                             ImGui.textColored(0.70f, 0.70f, 0.80f, 1.00f, num.getName() + ": " + String.format("%.2f", num.getValue()));
@@ -680,13 +691,8 @@ public class ImGuiIntegration {
 
             ImGui.sameLine();
             ImGui.setCursorPosX(columnWidth - 60 * guiScale);
-            String keyName = getKeyName(module.getKeyBind());
 
-            ImGui.pushID("bind_" + module.getName());
-            if (ImGui.button(keyName, 45 * guiScale, 20 * guiScale)) {
-                bindingModule = module;
-            }
-            ImGui.popID();
+            renderBindButton(module, 50 * guiScale, 18 * guiScale);
 
             ImGui.setCursorPosY(startY + 25 * guiScale);
         }
@@ -713,6 +719,9 @@ public class ImGuiIntegration {
         ShulkerESPModule shulkerESP = Client.getInstance().getModuleManager().getModule(ShulkerESPModule.class);
         ViewmodelModule viewmodel = Client.getInstance().getModuleManager().getModule(ViewmodelModule.class);
         AttackTrailModule attackTrail = Client.getInstance().getModuleManager().getModule(AttackTrailModule.class);
+        Esp2DModule esp2D = Client.getInstance().getModuleManager().getModule(Esp2DModule.class);
+        BetterNameTagsModule betterNameTags = Client.getInstance().getModuleManager().getModule(BetterNameTagsModule.class);
+        TracersModule tracers = Client.getInstance().getModuleManager().getModule(TracersModule.class);
 
         boolean anyModuleActive = visualsModules.stream().anyMatch(Module::isEnabled);
 
@@ -1108,6 +1117,172 @@ public class ImGuiIntegration {
                 }
                 ImGui.setCursorPosY(startYAmount + 25 * guiScale);
             }
+            if (esp2D != null && esp2D.isEnabled()) {
+                renderSettingsHeader("2D ESP", columnWidth);
+                ImGui.spacing();
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Players", esp2D.players.isEnabled(), checkboxIndex++)) {
+                    esp2D.players.setEnabled(!esp2D.players.isEnabled());
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 2 * guiScale);
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Mobs", esp2D.mobs.isEnabled(), checkboxIndex++)) {
+                    esp2D.mobs.setEnabled(!esp2D.mobs.isEnabled());
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 2 * guiScale);
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Items", esp2D.items.isEnabled(), checkboxIndex++)) {
+                    esp2D.items.setEnabled(!esp2D.items.isEnabled());
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 5 * guiScale);
+
+                ImGui.separator();
+                ImGui.spacing();
+
+                float startYMode = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Mode");
+                ImGui.sameLine();
+                float comboWidth = 80 * guiScale;
+                ImGui.setCursorPosX(columnWidth - (comboWidth + 15 * guiScale));
+                ImGui.setNextItemWidth(comboWidth);
+
+                if (ImGui.beginCombo("##esp2dMode", esp2D.mode.getMode())) {
+                    for (String m : new String[]{"Full", "Corner"}) {
+                        boolean isSelected = esp2D.mode.getMode().equals(m);
+                        if (ImGui.selectable(m, isSelected)) {
+                            esp2D.mode.setMode(m);
+                        }
+                    }
+                    ImGui.endCombo();
+                }
+                ImGui.setCursorPosY(startYMode + 25 * guiScale);
+
+                float startYWidth = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Thickness");
+                ImGui.sameLine();
+                ImGui.setCursorPosX(columnWidth - 110 * guiScale);
+
+                float[] lWidth = { (float) esp2D.lineWidth.getValue() };
+                ImGui.setNextItemWidth(100 * guiScale);
+                if (ImGui.sliderFloat("##esp2dWidth", lWidth, (float)esp2D.lineWidth.getMin(), (float)esp2D.lineWidth.getMax(), "%.1f px")) {
+                    esp2D.lineWidth.setValue((double) lWidth[0]);
+                }
+                ImGui.setCursorPosY(startYWidth + 25 * guiScale);
+
+                float startYColor = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("ESP Color");
+                ImGui.sameLine();
+                ImGui.setCursorPosX(columnWidth - 40 * guiScale);
+
+                float[] esp2dColorArr = intToFloatArray(esp2D.get2DEspColor());
+                if (ImGui.colorEdit3("##esp2dColor", esp2dColorArr, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel)) {
+                    esp2D.set2DEspColor(floatArrayToInt(esp2dColorArr));
+                }
+                ImGui.setCursorPosY(startYColor + 30 * guiScale);
+            }
+            if (betterNameTags != null && betterNameTags.isEnabled()) {
+                renderSettingsHeader("BETTER NAMETAGS", columnWidth);
+                ImGui.spacing();
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Players", betterNameTags.players.isEnabled(), checkboxIndex++)) {
+                    betterNameTags.players.toggle();
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 2 * guiScale);
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Mobs", betterNameTags.mobs.isEnabled(), checkboxIndex++)) {
+                    betterNameTags.mobs.toggle();
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 2 * guiScale);
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Items", betterNameTags.items.isEnabled(), checkboxIndex++)) {
+                    betterNameTags.items.toggle();
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 5 * guiScale);
+
+                ImGui.separator();
+                ImGui.spacing();
+
+                ImGui.setCursorPosX(15 * guiScale);
+                if (renderCheckbox("Show Health", betterNameTags.health.isEnabled(), checkboxIndex++)) {
+                    betterNameTags.health.toggle();
+                }
+                ImGui.setCursorPosY(ImGui.getCursorPosY() + 5 * guiScale);
+
+                float startYScale = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Scale Multiplier");
+                ImGui.sameLine();
+                ImGui.setCursorPosX(columnWidth - 110 * guiScale);
+
+                float[] scaleVal = { betterNameTags.scaleSetting.getValueF() };
+                ImGui.setNextItemWidth(100 * guiScale);
+
+                if (ImGui.sliderFloat("##ntScale", scaleVal, (float)betterNameTags.scaleSetting.getMin(), (float)betterNameTags.scaleSetting.getMax(), "%.1f x")) {
+                    betterNameTags.scaleSetting.setValue((double) scaleVal[0]);
+                }
+                ImGui.setCursorPosY(startYScale + 25 * guiScale);
+
+                ImGui.spacing();
+            }
+            if (tracers != null && tracers.isEnabled()) {
+                renderSettingsHeader("Tracers", columnWidth);
+                ImGui.spacing();
+
+                float startYPos = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Start Position");
+                ImGui.sameLine();
+                float comboWidth = 85 * guiScale;
+                ImGui.setCursorPosX(columnWidth - (comboWidth + 15 * guiScale));
+                ImGui.setNextItemWidth(comboWidth);
+
+                if (ImGui.beginCombo("##tracerStart", tracers.startPos.getMode())) {
+                    for (String mode : new String[]{"Top", "Center", "Bottom"}) {
+                        boolean isSelected = tracers.startPos.getMode().equals(mode);
+                        if (ImGui.selectable(mode, isSelected)) {
+                            tracers.startPos.setMode(mode);
+                        }
+                    }
+                    ImGui.endCombo();
+                }
+                ImGui.setCursorPosY(startYPos + 25 * guiScale);
+
+                float startYThick = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Thickness");
+                ImGui.sameLine();
+                ImGui.setCursorPosX(columnWidth - 110 * guiScale);
+
+                com.quantumclient.settings.NumberSetting thickSet = (com.quantumclient.settings.NumberSetting) tracers.getSettings().get(1);
+                float[] tVal = { thickSet.getValueF() };
+
+                ImGui.setNextItemWidth(100 * guiScale);
+                if (ImGui.sliderFloat("##tracerThick", tVal, (float)thickSet.getMin(), (float)thickSet.getMax(), "%.1f px")) {
+                    thickSet.setValue(tVal[0]);
+                }
+                ImGui.setCursorPosY(startYThick + 25 * guiScale);
+
+                float startYColor = ImGui.getCursorPosY();
+                ImGui.setCursorPosX(15 * guiScale);
+                ImGui.text("Tracer Color");
+                ImGui.sameLine();
+                ImGui.setCursorPosX(columnWidth - 40 * guiScale);
+
+                float[] tracerColorArr = intToFloatArray(tracers.getTracerColor());
+                if (ImGui.colorEdit3("##tracerColor", tracerColorArr, ImGuiColorEditFlags.NoInputs | ImGuiColorEditFlags.NoLabel)) {
+                    tracers.setTracerColor(floatArrayToInt(tracerColorArr));
+                }
+                ImGui.setCursorPosY(startYColor + 30 * guiScale);
+            }
         } else{
             ImGui.setCursorPosX(15 * guiScale);
             ImGui.textColored(0.60f, 0.60f, 0.70f, 1.00f, "Enable any module to see settings");
@@ -1168,23 +1343,7 @@ public class ImGuiIntegration {
 
             ImGui.sameLine();
             ImGui.setCursorPosX(columnWidth - 60 * guiScale);
-            String keyName = getKeyName(module.getKeyBind());
-
-            ImGui.pushID("bind_move_" + module.getName());
-            if (ImGui.button(keyName, 45 * guiScale, 20 * guiScale)) {
-                bindingModule = module;
-            }
-            ImGui.popID();
-
-            if (bindingModule == module) {
-                for (int i = 32; i < 348; i++) {
-                    if (org.lwjgl.glfw.GLFW.glfwGetKey(net.minecraft.client.MinecraftClient.getInstance().getWindow().getHandle(), i) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-                        module.setKeyBind(i == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE ? 0 : i);
-                        bindingModule = null;
-                        break;
-                    }
-                }
-            }
+            renderBindButton(module, 50 * guiScale, 18 * guiScale);
 
             ImGui.setCursorPosY(startY + 25 * guiScale);
         }
@@ -1315,23 +1474,7 @@ public class ImGuiIntegration {
 
             ImGui.sameLine();
             ImGui.setCursorPosX(columnWidth - 60 * guiScale);
-            String keyName = getKeyName(module.getKeyBind());
-
-            ImGui.pushID("bind_" + module.getName());
-            if (ImGui.button(keyName, 45 * guiScale, 20 * guiScale)) {
-                bindingModule = module;
-            }
-            ImGui.popID();
-
-            if (bindingModule == module) {
-                for (int i = 32; i < 348; i++) {
-                    if (org.lwjgl.glfw.GLFW.glfwGetKey(net.minecraft.client.MinecraftClient.getInstance().getWindow().getHandle(), i) == org.lwjgl.glfw.GLFW.GLFW_PRESS) {
-                        module.setKeyBind(i == org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE ? 0 : i);
-                        bindingModule = null;
-                        break;
-                    }
-                }
-            }
+            renderBindButton(module, 50 * guiScale, 18 * guiScale);
 
             ImGui.setCursorPosY(startY + 25 * guiScale);
         }
@@ -1352,7 +1495,6 @@ public class ImGuiIntegration {
 
         AmbienceModule ambience = Client.getInstance().getModuleManager().getModule(AmbienceModule.class);
         boolean ambienceActive = (ambience != null && ambience.isEnabled());
-        boolean anyWithSettings = worldModules.stream().anyMatch(m -> m.isEnabled() && !m.getSettings().isEmpty());
 
         if (anyModuleActiveWithSettings || ambienceActive) {
             int settingsCheckboxIndex = 500;
@@ -1543,7 +1685,7 @@ public class ImGuiIntegration {
                 float[] color = getRiskColor(module.getRisk());
                 ImGui.pushStyleColor(ImGuiCol.Text, color[0], color[1], color[2], 1.0f);
                 ImGui.setCursorPosX(15 * guiScale);
-                if (renderCheckbox(module.getName(), enabled, checkboxIndex++)) {
+                if (renderCheckbox(module.getName(), module.isEnabled(), checkboxIndex++)) {
                     module.toggle();
                 }
                 renderAnimatedTooltip(module);
@@ -1552,13 +1694,7 @@ public class ImGuiIntegration {
 
             ImGui.sameLine();
             ImGui.setCursorPosX(columnWidth - 60 * guiScale);
-            String keyName = getKeyName(module.getKeyBind());
-
-            ImGui.pushID("bind_" + module.getName());
-            if (ImGui.button(keyName, 45 * guiScale, 20 * guiScale)) {
-                bindingModule = module;
-            }
-            ImGui.popID();
+            renderBindButton(module, 50 * guiScale, 18 * guiScale);
 
             if (bindingModule == module) {
                 for (int i = 32; i < 348; i++) {
@@ -1877,6 +2013,84 @@ public class ImGuiIntegration {
             alpha -= 0.002f;
         }
     }
+    private void renderBindButton(Module module, float width, float height) {
+        boolean isBinding = (bindingModule == module);
+
+        String label;
+        if (isBinding) {
+            int dots = (int)((System.currentTimeMillis() / 400) % 4);
+            label = ".".repeat(dots);
+            if (label.isEmpty()) label = " ";
+        } else {
+            label = getKeyName(module.getKeyBind());
+        }
+
+        float posX = ImGui.getCursorPosX();
+        float posY = ImGui.getCursorPosY() + (2.0f * guiScale);
+
+        float r = 0.80f; float g = 0.60f; float b = 1.00f;
+        float rounding = 4.0f;
+
+        ImGui.pushID("bind_btn_" + module.getName());
+
+        if (isBinding) {
+            imgui.ImDrawList drawList = ImGui.getWindowDrawList();
+            float pulse = 0.8f + (float)Math.sin(System.currentTimeMillis() / 200.0) * 0.2f;
+
+            for (int i = 1; i <= 2; i++) {
+                float blur = i * 1.5f * guiScale;
+                float shadowAlpha = (0.20f / i) * pulse;
+                drawList.addRect(
+                        posX + ImGui.getWindowPosX() - blur,
+                        posY + ImGui.getWindowPosY() - blur - ImGui.getScrollY(),
+                        posX + ImGui.getWindowPosX() + width + blur,
+                        posY + ImGui.getWindowPosY() + height + blur - ImGui.getScrollY(),
+                        ImGui.colorConvertFloat4ToU32(r, g, b, shadowAlpha),
+                        rounding + blur
+                );
+            }
+        }
+
+        ImGui.pushStyleColor(ImGuiCol.Button, 0.12f, 0.12f, 0.16f, 0.8f);
+        ImGui.pushStyleColor(ImGuiCol.ButtonHovered, 0.18f, 0.18f, 0.22f, 0.9f);
+        ImGui.pushStyleColor(ImGuiCol.ButtonActive, 0.12f, 0.12f, 0.16f, 1.0f);
+
+        float borderAlpha = isBinding ? 0.8f : 0.2f;
+        ImGui.pushStyleColor(ImGuiCol.Border, r, g, b, borderAlpha);
+
+        ImGui.pushStyleVar(ImGuiStyleVar.FrameRounding, rounding);
+        ImGui.pushStyleVar(ImGuiStyleVar.FrameBorderSize, 1.0f);
+
+        ImGui.setCursorPosY(posY);
+        if (ImGui.button("##" + module.getName(), width, height)) {
+            bindingModule = module;
+        }
+
+        imgui.ImVec2 textSize = new imgui.ImVec2();
+        ImGui.calcTextSize(textSize, label);
+        float textWidth = textSize.x;
+
+        float textX = posX + (width - textWidth) / 2;
+        float textY = posY + (height / 2) - (ImGui.getTextLineHeight() / 2) - (2 * guiScale);
+
+        ImGui.setCursorPosX(textX);
+        ImGui.setCursorPosY(textY);
+
+        if (isBinding) {
+            ImGui.pushStyleColor(ImGuiCol.Text, 1.0f, 1.0f, 1.0f, 1.0f);
+        } else {
+            ImGui.pushStyleColor(ImGuiCol.Text, 0.7f, 0.7f, 0.7f, 1.0f);
+        }
+
+        ImGui.text(label);
+        ImGui.popStyleColor();
+
+        ImGui.setCursorPosY(posY + height + (2 * guiScale));
+
+        ImGui.popStyleVar(2);
+        ImGui.popStyleColor(4);
+        ImGui.popID();
+    }
 
     public boolean renderCheckbox(String label, boolean value, int animIndex) {
         ImGui.pushID(label + animIndex);
@@ -2157,28 +2371,58 @@ public class ImGuiIntegration {
         ImGui.popID();
     }
 
-    private String getKeyName(int key) {
-        if (key == 0) return "NONE";
+    public String getKeyName(int key) {
+        if (key <= 0) return "...";
+
+        // Obsługa myszki (offset 500)
+        if (key >= 500) {
+            int btn = key - 500;
+            return switch (btn) {
+                case 0 -> "LMB";
+                case 1 -> "RMB";
+                case 2 -> "MMB";
+                default -> "M" + (btn + 1);
+            };
+        }
+
         switch (key) {
-            case GLFW.GLFW_KEY_LEFT_SHIFT: return "LSHIFT";
-            case GLFW.GLFW_KEY_RIGHT_SHIFT: return "RSHIFT";
-            case GLFW.GLFW_KEY_LEFT_CONTROL: return "LCTRL";
-            case GLFW.GLFW_KEY_RIGHT_CONTROL: return "RCTRL";
-            case GLFW.GLFW_KEY_LEFT_ALT: return "LALT";
-            case GLFW.GLFW_KEY_RIGHT_ALT: return "RALT";
-            case GLFW.GLFW_KEY_TAB: return "TAB";
-            case GLFW.GLFW_KEY_ENTER: return "ENTER";
-            case GLFW.GLFW_KEY_SPACE: return "SPACE";
-            case GLFW.GLFW_KEY_ESCAPE: return "ESC";
-            case GLFW.GLFW_KEY_UP: return "UP";
-            case GLFW.GLFW_KEY_DOWN: return "DOWN";
-            case GLFW.GLFW_KEY_LEFT: return "LEFT";
-            case GLFW.GLFW_KEY_RIGHT: return "RIGHT";
-            default:
-                if (key >= GLFW.GLFW_KEY_A && key <= GLFW.GLFW_KEY_Z) {
-                    return String.valueOf((char) ('A' + (key - GLFW.GLFW_KEY_A)));
-                }
-                return "KEY" + key;
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_SHIFT: return "LSHFT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_SHIFT: return "RSHFT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_CONTROL: return "LCTRL";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_CONTROL: return "RCTRL";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT_ALT: return "LALT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT_ALT: return "RALT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_TAB: return "TAB";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_ENTER: return "ENTR";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_SPACE: return "SPCE";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_BACKSPACE: return "BACK";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_CAPS_LOCK: return "CAPS";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_DELETE: return "DEL";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_UP: return "UP";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_DOWN: return "DOWN";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_LEFT: return "LEFT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_RIGHT: return "RIGHT";
+            case org.lwjgl.glfw.GLFW.GLFW_KEY_ESCAPE: return "..."; // Escape wyświetla się jako NONE
+        }
+
+        if (key >= org.lwjgl.glfw.GLFW.GLFW_KEY_F1 && key <= org.lwjgl.glfw.GLFW.GLFW_KEY_F25) {
+            return "F" + (key - org.lwjgl.glfw.GLFW.GLFW_KEY_F1 + 1);
+        }
+
+        String name = org.lwjgl.glfw.GLFW.glfwGetKeyName(key, 0);
+        if (name != null && !name.isEmpty()) return name.toUpperCase();
+
+        return "KEY" + key;
+    }
+
+    public boolean isBinding() {
+        return bindingModule != null;
+    }
+
+    public void setBindingKey(int key) {
+        if (bindingModule != null) {
+            bindingModule.setKeyBind(key);
+            bindingModule = null; // Resetujemy stan po zbindowaniu
         }
     }
 
